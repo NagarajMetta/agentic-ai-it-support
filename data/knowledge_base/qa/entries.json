@@ -1,0 +1,402 @@
+[
+  {
+    "id": "IT-PWD-001",
+    "question": "What is the minimum password length in the NovaTech example?",
+    "answer": "The fictional password standard requires at least 14 characters. Use a unique password that is difficult to guess.",
+    "category": "password_reset",
+    "source_document": "it/password_reset.md",
+    "tags": ["simple_factual", "password", "identity"]
+  },
+  {
+    "id": "IT-PWD-002",
+    "question": "How do I reset my company password?",
+    "answer": "Open the company identity portal, select Forgot password, complete identity verification, and use the reset link within 15 minutes. Create a unique password of at least 14 characters. Contact the IT Service Desk if verification or reset fails.",
+    "category": "password_reset",
+    "source_document": "it/password_reset.md",
+    "tags": ["procedural", "password", "identity"]
+  },
+  {
+    "id": "IT-PWD-003",
+    "question": "My password reset link expired before I used it. What should I do?",
+    "answer": "The fictional reset link expires after 15 minutes. Start a new Forgot password request in the identity portal and use the new link promptly. If another reset does not work, contact the IT Service Desk without sharing any password or code.",
+    "category": "password_reset",
+    "source_document": "it/password_reset.md",
+    "tags": ["troubleshooting", "password", "reset_link"]
+  },
+  {
+    "id": "IT-PWD-004",
+    "question": "I entered the wrong password repeatedly and now cannot sign in. What steps should I take?",
+    "answer": "Five consecutive failed attempts temporarily lock the account for 15 minutes. Wait for that period, verify the account name, then try carefully. If access is still unavailable, contact the IT Service Desk.",
+    "category": "password_reset",
+    "source_document": "it/password_reset.md",
+    "tags": ["multi_step", "troubleshooting", "lockout"]
+  },
+  {
+    "id": "IT-PWD-005",
+    "question": "Can I reuse a password from one of my personal accounts for my company account?",
+    "answer": "No. The fictional standard requires a unique password that is not reused from another account. Never share it with anyone.",
+    "category": "password_reset",
+    "source_document": "it/password_reset.md",
+    "tags": ["policy_interpretation", "password", "security"]
+  },
+  {
+    "id": "IT-VPN-001",
+    "question": "What VPN client does the NovaTech example identify as approved?",
+    "answer": "The fictional guide names NovaConnect as the company-approved VPN client.",
+    "category": "vpn_support",
+    "source_document": "it/vpn_support.md",
+    "tags": ["simple_factual", "vpn", "approved_software"]
+  },
+  {
+    "id": "IT-VPN-002",
+    "question": "How do I connect to NovaTech's VPN?",
+    "answer": "On a company-managed device, first confirm ordinary internet access. Open NovaConnect, sign in with your company account, complete MFA, and wait for the client to show Connected before opening an internal resource.",
+    "category": "vpn_support",
+    "source_document": "it/vpn_support.md",
+    "tags": ["procedural", "vpn", "mfa"]
+  },
+  {
+    "id": "IT-VPN-003",
+    "question": "NovaConnect says my device is offline. What should I check first?",
+    "answer": "Restore the device's ordinary internet connection before retrying the VPN. The VPN client needs internet access to establish its connection.",
+    "category": "vpn_support",
+    "source_document": "it/vpn_support.md",
+    "tags": ["troubleshooting", "vpn", "connectivity"]
+  },
+  {
+    "id": "IT-VPN-004",
+    "question": "The VPN client is open but not connected. What sequence should I try?",
+    "answer": "Confirm internet access, disconnect the client if needed, close and reopen NovaConnect, sign in with your company account, complete MFA, and try once more. If the listed checks fail, record the displayed error and contact the IT Service Desk.",
+    "category": "vpn_support",
+    "source_document": "it/vpn_support.md",
+    "tags": ["multi_step", "troubleshooting", "vpn"]
+  },
+  {
+    "id": "IT-VPN-005",
+    "question": "May I use my personal laptop to connect to the company VPN?",
+    "answer": "The fictional guide limits VPN access to a company-managed device and the employee's assigned company account.",
+    "category": "vpn_support",
+    "source_document": "it/vpn_support.md",
+    "tags": ["policy_interpretation", "vpn", "device_security"]
+  },
+  {
+    "id": "IT-MFA-001",
+    "question": "What does MFA add to a company sign-in?",
+    "answer": "Multi-factor authentication adds a second verification step to the company sign-in.",
+    "category": "mfa_setup",
+    "source_document": "it/mfa_setup.md",
+    "tags": ["simple_factual", "mfa", "security"]
+  },
+  {
+    "id": "IT-MFA-002",
+    "question": "How do I enroll my company account in MFA for the first time?",
+    "answer": "Sign in to the company identity portal, choose Set up MFA, follow the enrollment flow, register the offered authenticator method, and complete the test prompt. Store any offered backup codes securely and separately from the authenticator device.",
+    "category": "mfa_setup",
+    "source_document": "it/mfa_setup.md",
+    "tags": ["procedural", "mfa", "enrollment"]
+  },
+  {
+    "id": "IT-MFA-003",
+    "question": "I lost access to my authenticator device. How can I regain MFA access?",
+    "answer": "Contact the IT Service Desk for identity-verified recovery if the old method is unavailable or you cannot verify your identity. Do not use another employee's MFA method or share a code.",
+    "category": "mfa_setup",
+    "source_document": "it/mfa_setup.md",
+    "tags": ["troubleshooting", "mfa", "recovery"]
+  },
+  {
+    "id": "IT-MFA-004",
+    "question": "I have a replacement phone and still have the old one. How should I move my MFA access?",
+    "answer": "Use the identity portal's account-security settings to enroll the replacement method, complete its verification, and only then remove the old method. If verification fails, contact the IT Service Desk.",
+    "category": "mfa_setup",
+    "source_document": "it/mfa_setup.md",
+    "tags": ["multi_step", "mfa", "device_change"]
+  },
+  {
+    "id": "IT-MFA-005",
+    "question": "An MFA prompt appeared when I was not signing in. Should I approve it?",
+    "answer": "No. Deny an unexpected prompt and report it to the IT Service Desk. Never share the code with another person.",
+    "category": "mfa_setup",
+    "source_document": "it/mfa_setup.md",
+    "tags": ["policy_interpretation", "mfa", "security"]
+  },
+  {
+    "id": "IT-SW-001",
+    "question": "Where should I look to find software approved for company work?",
+    "answer": "Use the company software catalog, which lists approved applications, versions, and access-request routes.",
+    "category": "software_access",
+    "source_document": "it/software_access.md",
+    "tags": ["simple_factual", "software", "catalog"]
+  },
+  {
+    "id": "IT-SW-002",
+    "question": "How do I request access to an application in the company catalog?",
+    "answer": "Find the application in the catalog, open its access request, explain the work need and access level, and submit it for manager review. Complete any required licensing or security review, then follow the approval notification.",
+    "category": "software_access",
+    "source_document": "it/software_access.md",
+    "tags": ["procedural", "software", "access_request"]
+  },
+  {
+    "id": "IT-SW-003",
+    "question": "My software request is still pending. What should I do?",
+    "answer": "Check the request status in the catalog or service portal. If a required approval is pending, contact the approver through the normal company channel. Do not bypass the approval.",
+    "category": "software_access",
+    "source_document": "it/software_access.md",
+    "tags": ["troubleshooting", "software", "approval"]
+  },
+  {
+    "id": "IT-SW-004",
+    "question": "What approvals may be needed before an application is available to me?",
+    "answer": "The request needs manager approval and may also require licensing availability and a security review. After those steps, use the company-managed installation or access method described in the notification.",
+    "category": "software_access",
+    "source_document": "it/software_access.md",
+    "tags": ["multi_step", "software", "approval", "security_review"]
+  },
+  {
+    "id": "IT-SW-005",
+    "question": "Can I use a personal account or license for company work if it is convenient?",
+    "answer": "No. Use the approved catalog and company-managed access path. A personal account or license is not automatically suitable for company data.",
+    "category": "software_access",
+    "source_document": "it/software_access.md",
+    "tags": ["policy_interpretation", "software", "company_data"]
+  },
+  {
+    "id": "HR-LEAVE-001",
+    "question": "How many annual paid leave days are described in the fictional NovaTech example?",
+    "answer": "The fictional example provides 18 annual paid leave days per leave year, accruing at 1.5 days per month.",
+    "category": "leave_policy",
+    "source_document": "hr/leave_policy.md",
+    "tags": ["simple_factual", "leave", "allowance"]
+  },
+  {
+    "id": "HR-LEAVE-002",
+    "question": "How do I request planned leave?",
+    "answer": "Submit the dates and leave type in the HR leave portal, wait for manager approval, check the recorded decision and balance, and coordinate handover for time-sensitive work.",
+    "category": "leave_policy",
+    "source_document": "hr/leave_policy.md",
+    "tags": ["procedural", "leave", "approval"]
+  },
+  {
+    "id": "HR-LEAVE-003",
+    "question": "My leave balance looks wrong in the portal. What should I do?",
+    "answer": "Use the portal as the record of requests and balances. If the balance still appears inconsistent with your leave history, contact HR with the relevant dates.",
+    "category": "leave_policy",
+    "source_document": "hr/leave_policy.md",
+    "tags": ["troubleshooting", "leave", "portal"]
+  },
+  {
+    "id": "HR-LEAVE-004",
+    "question": "I became ill unexpectedly and cannot work today. What should I do?",
+    "answer": "Notify your manager as soon as reasonably practical. Record the leave in the HR portal when you are able and follow the instructions shown there.",
+    "category": "leave_policy",
+    "source_document": "hr/leave_policy.md",
+    "tags": ["multi_step", "leave", "sick_leave"]
+  },
+  {
+    "id": "HR-LEAVE-005",
+    "question": "Do weekly non-working days reduce the fictional annual leave balance?",
+    "answer": "No. In this fictional example, leave is counted on scheduled working days; weekly non-working days are not deducted as leave days.",
+    "category": "leave_policy",
+    "source_document": "hr/leave_policy.md",
+    "tags": ["policy_interpretation", "leave", "working_days"]
+  },
+  {
+    "id": "HR-WFH-001",
+    "question": "What is the maximum weekly work-from-home allowance in the fictional example?",
+    "answer": "The fictional example allows employees to request up to two work-from-home days per week, subject to manager approval and team coverage.",
+    "category": "work_from_home",
+    "source_document": "hr/work_from_home_policy.md",
+    "tags": ["simple_factual", "remote_work", "weekly_limit"]
+  },
+  {
+    "id": "HR-WFH-002",
+    "question": "How should I arrange a work-from-home day?",
+    "answer": "Check the team schedule and work commitments, request the day through the team's normal process, wait for manager approval, and keep the team calendar current if required.",
+    "category": "work_from_home",
+    "source_document": "hr/work_from_home_policy.md",
+    "tags": ["procedural", "remote_work", "approval"]
+  },
+  {
+    "id": "HR-WFH-003",
+    "question": "An on-site team activity was scheduled on my approved remote day. What should I do?",
+    "answer": "Contact your manager promptly and agree on an updated schedule. A role or team schedule may require on-site attendance.",
+    "category": "work_from_home",
+    "source_document": "hr/work_from_home_policy.md",
+    "tags": ["troubleshooting", "remote_work", "schedule"]
+  },
+  {
+    "id": "HR-WFH-004",
+    "question": "What steps help me work securely from home?",
+    "answer": "Use a company-managed device, complete the approved sign-in and MFA process, work where company information cannot be casually viewed or overheard, use NovaConnect when internal access requires VPN, and store files only in company-approved services.",
+    "category": "work_from_home",
+    "source_document": "hr/work_from_home_policy.md",
+    "tags": ["multi_step", "remote_work", "security"]
+  },
+  {
+    "id": "HR-WFH-005",
+    "question": "Does the two-day work-from-home example guarantee approval for any two days I choose?",
+    "answer": "No. It is a maximum request allowance, not a guarantee. Manager approval, team coverage, role needs, and the communicated on-site schedule apply.",
+    "category": "work_from_home",
+    "source_document": "hr/work_from_home_policy.md",
+    "tags": ["policy_interpretation", "remote_work", "approval"]
+  },
+  {
+    "id": "HR-REIMB-001",
+    "question": "How soon should an expense claim be submitted in the fictional example?",
+    "answer": "Submit the claim through the expense portal within 30 calendar days of the expense date.",
+    "category": "reimbursement",
+    "source_document": "hr/reimbursement_policy.md",
+    "tags": ["simple_factual", "expenses", "deadline"]
+  },
+  {
+    "id": "HR-REIMB-002",
+    "question": "What information and steps are needed to submit a reimbursement claim?",
+    "answer": "Within 30 calendar days, select the expense type in the portal, enter its business purpose, date, and amount, attach an itemized receipt or requested proof, then submit for manager and any required Finance review.",
+    "category": "reimbursement",
+    "source_document": "hr/reimbursement_policy.md",
+    "tags": ["procedural", "expenses", "receipts"]
+  },
+  {
+    "id": "HR-REIMB-003",
+    "question": "The expense portal returned my claim for more information. What should I do?",
+    "answer": "Read the reviewer note, correct the claim or attach the requested evidence, and resubmit it through the portal.",
+    "category": "reimbursement",
+    "source_document": "hr/reimbursement_policy.md",
+    "tags": ["troubleshooting", "expenses", "portal"]
+  },
+  {
+    "id": "HR-REIMB-004",
+    "question": "What should I do before booking work travel and when submitting its claim?",
+    "answer": "Obtain manager approval before booking. After the expense, submit it within 30 calendar days with the business purpose, date, amount, and itemized receipt or other requested proof, then monitor the portal for review status.",
+    "category": "reimbursement",
+    "source_document": "hr/reimbursement_policy.md",
+    "tags": ["multi_step", "expenses", "travel", "approval"]
+  },
+  {
+    "id": "HR-REIMB-005",
+    "question": "Will the fictional policy reimburse a personal purchase just because I have its receipt?",
+    "answer": "No. The example covers business expenses for approved work purposes; personal expenses are not reimbursable. A receipt alone does not establish eligibility.",
+    "category": "reimbursement",
+    "source_document": "hr/reimbursement_policy.md",
+    "tags": ["policy_interpretation", "expenses", "eligibility"]
+  },
+  {
+    "id": "HR-ONB-001",
+    "question": "Who coordinates a new employee's start information before the first day?",
+    "answer": "In the fictional onboarding process, the hiring manager and HR coordinate the start date, role information, and initial orientation. IT prepares the account and equipment according to the onboarding request.",
+    "category": "onboarding",
+    "source_document": "hr/onboarding.md",
+    "tags": ["simple_factual", "onboarding", "roles"]
+  },
+  {
+    "id": "HR-ONB-002",
+    "question": "What should a new employee do to set up access on the first day?",
+    "answer": "Meet the manager, sign in to the identity portal, complete MFA, confirm access to approved communication, HR, and role-specific tools, review security guidance, and learn how to contact the IT Service Desk.",
+    "category": "onboarding",
+    "source_document": "hr/onboarding.md",
+    "tags": ["procedural", "onboarding", "account_setup"]
+  },
+  {
+    "id": "HR-ONB-003",
+    "question": "I started today but cannot access a required tool. Who should I contact?",
+    "answer": "Tell your manager which account, tool, or equipment is unavailable. You or the manager can contact the IT Service Desk with your name, start date, and affected access. Do not include a password or MFA code.",
+    "category": "onboarding",
+    "source_document": "hr/onboarding.md",
+    "tags": ["troubleshooting", "onboarding", "access"]
+  },
+  {
+    "id": "HR-ONB-004",
+    "question": "What is a sensible sequence for completing first-day onboarding tasks?",
+    "answer": "Meet your manager and confirm role contacts; sign in and enroll MFA; verify approved tools; review security guidance and the IT support contact; then agree on initial priorities and the on-site schedule.",
+    "category": "onboarding",
+    "source_document": "hr/onboarding.md",
+    "tags": ["multi_step", "onboarding", "checklist"]
+  },
+  {
+    "id": "HR-ONB-005",
+    "question": "May a new employee request access to every available system during onboarding?",
+    "answer": "No. Request only access needed for assigned work, use the approved software catalog, and follow the required approvals.",
+    "category": "onboarding",
+    "source_document": "hr/onboarding.md",
+    "tags": ["policy_interpretation", "onboarding", "least_privilege"]
+  },
+  {
+    "id": "HR-PAY-001",
+    "question": "When is monthly salary scheduled in the fictional payroll example?",
+    "answer": "The fictional example schedules monthly salary for the last business day of each calendar month. Bank processing may affect when funds appear.",
+    "category": "payroll",
+    "source_document": "hr/payroll.md",
+    "tags": ["simple_factual", "payroll", "pay_date"]
+  },
+  {
+    "id": "HR-PAY-002",
+    "question": "How can I find and download a payslip?",
+    "answer": "Sign in to the HR portal, open the payroll or payslip section, select the required month, and download it only to an appropriate private location.",
+    "category": "payroll",
+    "source_document": "hr/payroll.md",
+    "tags": ["procedural", "payroll", "payslip"]
+  },
+  {
+    "id": "HR-PAY-003",
+    "question": "I cannot see the payslip I expected in the HR portal. What should I check?",
+    "answer": "Confirm that you are in the payroll or payslip section and selected the correct month. If the expected regular payslip is still unavailable, contact HR/Payroll through the secure company channel.",
+    "category": "payroll",
+    "source_document": "hr/payroll.md",
+    "tags": ["troubleshooting", "payroll", "portal"]
+  },
+  {
+    "id": "HR-PAY-004",
+    "question": "How do I update bank details for payroll in the fictional example?",
+    "answer": "Update them through the secure HR portal. The example asks employees to submit bank-detail changes at least five business days before the payroll cutoff shown in that portal.",
+    "category": "payroll",
+    "source_document": "hr/payroll.md",
+    "tags": ["multi_step", "payroll", "bank_details"]
+  },
+  {
+    "id": "HR-PAY-005",
+    "question": "Can I post a payslip or bank information in a general team chat to ask payroll a question?",
+    "answer": "No. Contact HR/Payroll through the secure company channel and identify the month and relevant payslip section. Do not post salary or bank details in a public channel.",
+    "category": "payroll",
+    "source_document": "hr/payroll.md",
+    "tags": ["policy_interpretation", "payroll", "privacy"]
+  },
+  {
+    "id": "HR-BEN-001",
+    "question": "Which benefit types are named in the fictional NovaTech example?",
+    "answer": "The example names group medical insurance, group personal-accident cover where eligible, and company learning resources.",
+    "category": "employee_benefits",
+    "source_document": "hr/employee_benefits.md",
+    "tags": ["simple_factual", "benefits", "coverage"]
+  },
+  {
+    "id": "HR-BEN-002",
+    "question": "Where should I check benefit eligibility and enrollment instructions?",
+    "answer": "Sign in to the HR portal, open the benefits section, review the current plan summary, and follow its secure enrollment instructions. Eligibility and dependent enrollment follow the applicable provider plan.",
+    "category": "employee_benefits",
+    "source_document": "hr/employee_benefits.md",
+    "tags": ["procedural", "benefits", "enrollment"]
+  },
+  {
+    "id": "HR-BEN-003",
+    "question": "I cannot find the contact for an insurance coverage question. What should I do?",
+    "answer": "Check the current plan in the HR portal for the provider contact. If it is not clear where to find that information, ask HR for the appropriate contact.",
+    "category": "employee_benefits",
+    "source_document": "hr/employee_benefits.md",
+    "tags": ["troubleshooting", "benefits", "provider"]
+  },
+  {
+    "id": "HR-BEN-004",
+    "question": "What sequence should I follow to review and enroll in an available benefit?",
+    "answer": "Open the benefits section of the HR portal, review the current plan and eligibility, submit any enrollment or dependent details through the specified secure process, and use the provider contact in the plan for claim questions.",
+    "category": "employee_benefits",
+    "source_document": "hr/employee_benefits.md",
+    "tags": ["multi_step", "benefits", "enrollment"]
+  },
+  {
+    "id": "HR-BEN-005",
+    "question": "Does the fictional benefits summary guarantee that every employee or dependent has identical coverage?",
+    "answer": "No. Eligibility, dependent enrollment, coverage, exclusions, and provider terms are governed by the applicable plan documents. Check the current plan rather than assuming identical coverage.",
+    "category": "employee_benefits",
+    "source_document": "hr/employee_benefits.md",
+    "tags": ["policy_interpretation", "benefits", "eligibility"]
+  }
+]

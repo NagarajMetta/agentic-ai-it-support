@@ -1,0 +1,154 @@
+{
+  "schema_version": 1,
+  "company": {
+    "name": "NovaTech Solutions",
+    "industry": "SaaS and IT Services",
+    "location": "Bengaluru, India",
+    "employee_count": 500
+  },
+  "content_notice": "All company policies and procedures in this knowledge base are synthetic fictional examples created for an educational capstone. They are not actual NovaTech or other employer policies, do not represent legal advice, and must not be presented as real company rules.",
+  "data_strategy": {
+    "synthetic_it_and_hr_documents": true,
+    "public_qa_examples_included": false,
+    "public_dataset_review": "No public dataset was selected or copied. Public Q&A may be considered later only after its structure, relevance, quality, and license are reviewed."
+  },
+  "policy_assumptions": {
+    "password_minimum_characters": 14,
+    "password_reset_link_expiry_minutes": 15,
+    "password_lockout_failed_attempts": 5,
+    "password_lockout_minutes": 15,
+    "approved_vpn_client": "NovaConnect",
+    "vpn_requires_company_managed_device": true,
+    "mfa_required_for_company_and_remote_sign_in": true,
+    "annual_paid_leave_days_per_leave_year": 18,
+    "annual_leave_accrual_days_per_month": 1.5,
+    "leave_counts_scheduled_working_days": true,
+    "work_from_home_max_days_per_week": 2,
+    "work_from_home_requires_manager_approval": true,
+    "expense_submission_deadline_calendar_days": 30,
+    "work_travel_requires_preapproval": true,
+    "monthly_payroll_schedule": "last business day of each calendar month",
+    "bank_detail_change_lead_time_business_days_before_portal_cutoff": 5,
+    "benefits": [
+      "group medical insurance subject to applicable plan eligibility and terms",
+      "group personal-accident cover where eligible under the plan",
+      "company learning resources subject to program instructions"
+    ],
+    "unlisted_monetary_benefit_limits": "Not specified; consult the applicable fictional plan summary."
+  },
+  "documents": [
+    {
+      "id": "IT-PASSWORD-RESET",
+      "path": "it/password_reset.md",
+      "category": "password_reset",
+      "kind": "synthetic_it_support",
+      "synthetic": true
+    },
+    {
+      "id": "IT-VPN-SUPPORT",
+      "path": "it/vpn_support.md",
+      "category": "vpn_support",
+      "kind": "synthetic_it_support",
+      "synthetic": true
+    },
+    {
+      "id": "IT-MFA-SETUP",
+      "path": "it/mfa_setup.md",
+      "category": "mfa_setup",
+      "kind": "synthetic_it_support",
+      "synthetic": true
+    },
+    {
+      "id": "IT-SOFTWARE-ACCESS",
+      "path": "it/software_access.md",
+      "category": "software_access",
+      "kind": "synthetic_it_support",
+      "synthetic": true
+    },
+    {
+      "id": "HR-LEAVE",
+      "path": "hr/leave_policy.md",
+      "category": "leave_policy",
+      "kind": "synthetic_hr_policy",
+      "synthetic": true
+    },
+    {
+      "id": "HR-WORK-FROM-HOME",
+      "path": "hr/work_from_home_policy.md",
+      "category": "work_from_home",
+      "kind": "synthetic_hr_policy",
+      "synthetic": true
+    },
+    {
+      "id": "HR-REIMBURSEMENT",
+      "path": "hr/reimbursement_policy.md",
+      "category": "reimbursement",
+      "kind": "synthetic_hr_policy",
+      "synthetic": true
+    },
+    {
+      "id": "HR-ONBOARDING",
+      "path": "hr/onboarding.md",
+      "category": "onboarding",
+      "kind": "synthetic_hr_policy",
+      "synthetic": true
+    },
+    {
+      "id": "HR-PAYROLL",
+      "path": "hr/payroll.md",
+      "category": "payroll",
+      "kind": "synthetic_hr_policy",
+      "synthetic": true
+    },
+    {
+      "id": "HR-EMPLOYEE-BENEFITS",
+      "path": "hr/employee_benefits.md",
+      "category": "employee_benefits",
+      "kind": "synthetic_hr_policy",
+      "synthetic": true
+    }
+  ],
+  "qa_file": "qa/entries.json",
+  "minimum_qa_entries": 45,
+  "required_categories": [
+    "password_reset",
+    "vpn_support",
+    "mfa_setup",
+    "software_access",
+    "leave_policy",
+    "work_from_home",
+    "reimbursement",
+    "onboarding",
+    "payroll",
+    "employee_benefits"
+  ],
+  "question_style_tags": [
+    "simple_factual",
+    "procedural",
+    "troubleshooting",
+    "multi_step",
+    "policy_interpretation"
+  ],
+  "deliberate_knowledge_gaps": [
+    {
+      "scenario": "Monitor flickering",
+      "expected_behavior": "Do not answer from this knowledge base; use the future escalation path."
+    },
+    {
+      "scenario": "Office parking access",
+      "expected_behavior": "Do not answer from this knowledge base; use the future escalation path."
+    },
+    {
+      "scenario": "Unsupported software issue",
+      "expected_behavior": "Do not answer from this knowledge base; use the future escalation path."
+    },
+    {
+      "scenario": "Special payroll adjustment",
+      "expected_behavior": "Do not answer from this knowledge base; use the future escalation path."
+    },
+    {
+      "scenario": "Unlisted VPN problem",
+      "expected_behavior": "Do not answer from this knowledge base; use the future escalation path."
+    }
+  ]
+}
