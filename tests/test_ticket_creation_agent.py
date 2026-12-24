@@ -8,6 +8,7 @@ from app.agents.ticket_creation_agent import (
     TicketValidationError,
 )
 from app.services.github_issues_service import (
+    GitHubAPIError,
     GitHubAuthenticationError,
     GitHubIssuesServiceError,
     GitHubRequestTimeoutError,
@@ -159,9 +160,11 @@ def test_creation_adds_request_marker_to_issue_description(
 def test_github_service_error_returns_safe_failure_without_token(
     github_service, ticket_agent, caplog
 ):
-    github_service.create_issue.side_effect = GitHubAuthenticationError(
-        "token=example-secret"
+    error = GitHubAuthenticationError(
+        "Authorization: Bearer example-secret employee@example.com"
     )
+    error.http_status = 401
+    github_service.create_issue.side_effect = error
     ticket = ticket_agent.prepare_ticket(
         employee_email="employee@example.com",
         issue_summary="VPN is unavailable",
@@ -179,9 +182,40 @@ def test_github_service_error_returns_safe_failure_without_token(
             "The support ticket could not be created because of a "
             "GitHub service error."
         ),
+        "failure_category": "authentication",
+        "exception_class": "GitHubAuthenticationError",
+        "http_status": 401,
+        "error_message": (
+            "[REDACTED] [REDACTED_EMAIL]"
+        ),
     }
-    assert "example-secret" not in result["error"]
+    assert "example-secret" not in str(result)
+    assert "employee@example.com" not in str(result)
     assert "example-secret" not in caplog.text
+    assert "employee@example.com" not in caplog.text
+
+
+def test_request_exception_diagnostics_are_sanitized_and_bounded(
+    github_service, ticket_agent
+):
+    error = GitHubAPIError(
+        "token=example-secret " + ("sensitive " * 100)
+    )
+    error.http_status = 503
+    github_service.create_issue.side_effect = error
+    ticket = ticket_agent.prepare_ticket(
+        employee_email="employee@example.com",
+        issue_summary="VPN is unavailable",
+        issue_description="The connection fails.",
+    )
+
+    result = ticket_agent.create_ticket(ticket, confirmed=True)
+
+    assert result["failure_category"] == "http_api"
+    assert result["exception_class"] == "GitHubAPIError"
+    assert result["http_status"] == 503
+    assert "example-secret" not in result["error_message"]
+    assert len(result["error_message"]) <= 512
 
 
 def test_base_github_service_error_is_handled(github_service, ticket_agent):
@@ -241,4 +275,21 @@ def test_creation_without_confirmation_does_not_call_github(
         "issue": None,
         "error": "User confirmation is required before creating a ticket.",
     }
+    github_service.create_issue.assert_not_called()
+
+
+def test_reconciliation_checks_existing_marker_without_creating(
+    github_service, ticket_agent
+):
+    issue = {
+        "number": 17,
+        "url": "https://github.com/example/support/issues/17",
+        "title": "VPN is unavailable",
+    }
+    github_service.find_issue_by_request_id.return_value = issue
+
+    result = ticket_agent.reconcile_ticket("request-123")
+
+    assert result == issue
+    github_service.find_issue_by_request_id.assert_called_once_with("request-123")
     github_service.create_issue.assert_not_called()

@@ -1,154 +1,222 @@
-# Architecture
+# SmartDesk AI Architecture
 
-## High-level architecture
+## Scope and runtime
 
-The MVP is a Streamlit application backed by one explicit LangGraph workflow. The workflow identifies the user's intent and routes the request to knowledge assistance, GitHub issue creation, GitHub issue status retrieval, or clarification. Python service modules handle retrieval and external API operations.
+SmartDesk is a Python application composed of specialist agents, services, and a LangGraph workflow. The repository does not currently contain a web UI, HTTP server, or interactive chat entry point. An application or caller invokes the compiled graph and is responsible for presenting interrupt payloads and resuming the graph.
 
-```mermaid
-flowchart TD
-    U[User] --> UI[Streamlit UI]
-    UI <--> S[Conversation state]
-    UI --> G[LangGraph workflow]
-    G --> R[Intent routing]
-    R -->|Knowledge question| K[Knowledge service]
-    K --> C[(ChromaDB)]
-    K --> L[Supplied LLM API]
-    K --> Q{Enough confidence?}
-    Q -->|Yes| A[Answer with knowledge context]
-    Q -->|No| E[Offer human escalation]
-    R -->|Create issue| V[Validate required issue fields and configuration]
-    V -->|Invalid| CL[Ask for clarification or corrections]
-    V -->|Valid| GC[GitHub issue service]
-    GC --> GHC[GitHub issue creation API]
-    GHC -->|Success| CR[Verify response and return issue details]
-    GHC -->|Known safe transient failure| CRT[Bounded retry with backoff]
-    CRT --> GHC
-    GHC -->|Permanent error or ambiguous outcome| ER[Report failure or uncertainty]
-    R -->|Check issue status| GS[GitHub issue service]
-    GS --> GHS[GitHub issue status API]
-    GHS -->|Success| SR[Report issue status]
-    GHS -->|Transient failure| SRT[Bounded status retry]
-    SRT --> GHS
-    GHS -->|Not found, permanent error, or retries exhausted| ER
-    R -->|Unclear| CL
-    L -. transient failure .-> LR[Bounded LLM retry]
-    LR -. attempts remain .-> L
-    LR -. retries exhausted .-> ER
-    C -. retrieval error .-> ER
-    A --> UI
-    E --> UI
-    CR --> UI
-    SR --> UI
-    CL --> UI
-    ER --> UI
-    D[IT knowledge documents] --> I[Document ingestion]
-    I --> EM[Embedding model]
-    I --> C
-    G -. errors and diagnostics .-> LOG[Logging]
-    K -. errors and diagnostics .-> LOG
-    GC -. errors and diagnostics .-> LOG
-    GS -. errors and diagnostics .-> LOG
-    ER -. diagnostics .-> LOG
-```
+The workflow is built by `build_smartdesk_workflow` in `app/workflow/smartdesk_workflow.py`. It uses deterministic rules from `app/workflow/router.py`, typed shared state from `app/workflow/state.py`, and a file-backed SQLite checkpointer by default.
 
-Retry loops in this diagram are bounded by a configured attempt limit. The create-issue API is retried only when it is known that the request was not submitted; an ambiguous timeout follows the failure/uncertainty path to avoid accidentally creating a duplicate issue.
-
-## Component descriptions
+## Components and responsibilities
 
 | Component | Responsibility |
 |---|---|
-| Streamlit UI | Collect user messages and display answers, clarifications, escalation offers, and issue results. |
-| Conversation state | Keep recent relevant turns and structured workflow details for the active Streamlit session. It is temporary and is not assumed to survive session clearing or application restart. |
-| LangGraph workflow | Represent workflow state and sequence the request through intent routing and the chosen operation. Receives relevant conversation context and returns updated state for the next turn. |
-| Intent routing | Select a supported path: knowledge assistance, issue creation, issue status, or clarification. |
-| Knowledge service | Retrieve relevant content from ChromaDB and use the supplied LLM API to produce a grounded answer. |
-| Confidence / escalation step | Use retrieval relevance and answer support as evidence gates; answer only when the configured policy is met, otherwise offer escalation. |
-| Document ingestion | Prepare knowledge documents, create embeddings with a compatible embedding model, and store vectors and source metadata in ChromaDB. This is separate from processing a user question. |
-| GitHub issue service | Validate required issue fields and repository configuration before submission, then encapsulate issue creation and retrieval through the GitHub Issues API. |
-| Logging, retries, and error handling | Report failures clearly and log safe diagnostics. Retry only bounded, transient failures where repeating the operation is safe; do not blindly repeat an issue-creation request after an ambiguous timeout. |
+| Intent router | Deterministically identifies `it`, `hr`, `ticket`, `ticket_status`, or `clarify`. Ticket-status phrases are checked before ticket creation and IT/HR keywords; ambiguous, mixed, and unrelated questions are clarified. |
+| IT support agent | Calls the shared RAG agent with the `it` category and IT-specific response instructions. |
+| HR support agent | Calls the shared RAG agent with the `hr` category and HR-specific response instructions. |
+| RAG knowledge agent | Uses retrieved passages as evidence for an OpenAI-compatible chat-completion request. If retrieval returns no passages, it returns a knowledge-base insufficiency response without calling the LLM. |
+| Retrieval service | Embeds the question, searches ChromaDB with an optional category filter, and returns up to three chunks by default. Its default minimum similarity is `0.40`. |
+| Embedding service | Generates query and document vectors through the configured OpenAI-compatible embedding API. The default embedding model is `text-embedding-3-small`. |
+| ChromaDB store | Persists the `it_support_knowledge` collection under `vector_store/` by default, using cosine distance and source/category metadata. |
+| LLM service | Generates grounded responses through the configured OpenAI-compatible chat-completion API. The default chat model is `gpt-4o-mini`. |
+| Ticket creation/status agent | Validates and prepares ticket details without an API call, invokes issue creation only after explicit confirmation, and retrieves status for known issue numbers. |
+| GitHub Issues service | Creates issues and retrieves known issues from the configured repository. It validates responses and reports timeouts and ambiguous creation outcomes without retrying the POST. |
+| Ticket request ledger | Stores ticket request ownership and lifecycle in SQLite, including created issue number, URL, title, and normalized employee email association. It atomically claims a request before the GitHub call and supports lookup of created tickets by email. |
+| LangGraph checkpointer | Persists graph state independently of the ticket ledger so an interrupted workflow can be resumed using its original `thread_id`. |
 
-## Data flow
+By default, the workflow creates one `RAGKnowledgeAgent` and injects it into both specialist agents. Tests or callers may provide agent, checkpointer, and ledger instances to the workflow builder.
 
-### Knowledge assistance (RAG)
+## Architecture diagram
 
-1. The user submits a question in Streamlit.
-2. The workflow receives the message and relevant active-conversation context.
-3. Intent routing selects the knowledge path.
-4. The knowledge service searches ChromaDB for relevant indexed passages.
-5. The supplied LLM API uses the question and retrieved passages to draft an answer.
-6. The confidence step checks the configured retrieval relevance and answer-grounding policy. If evidence is insufficient or borderline, the workflow offers escalation instead of presenting an unsupported answer as reliable.
-7. Streamlit displays the answer or escalation offer.
+```mermaid
+flowchart TD
+    U[Caller / application] -->|question and state| R[LangGraph router]
+    R -->|IT| IT[ITSupportAgent]
+    R -->|HR| HR[HRSupportAgent]
+    IT --> RA[Shared RAGKnowledgeAgent]
+    HR --> RA
+    RA --> RS[RetrievalService]
+    RS --> ES[EmbeddingService]
+    ES --> EA[OpenAI-compatible embedding API]
+    RS --> C[(Persistent ChromaDB<br/>vector_store/)]
+    RA --> LS[LLMService]
+    LS --> LA[OpenAI-compatible chat API]
+    IT -->|answer and sources| U
+    HR -->|answer and sources| U
+    R -->|ambiguous, mixed, or out of scope| CL[Clarification node]
+    CL --> U
 
-Knowledge content follows a separate ingestion path: documents are prepared, converted to vectors by an embedding model, then stored in ChromaDB with source metadata. The same compatible embedding model and settings must be used when embedding user queries. The supplied LLM API may provide this model, but that is unconfirmed.
+    R -->|ticket status| AUTH[Require trusted caller identity]
+    AUTH -->|missing or mismatched| AUTHERR[Safe identity error]
+    AUTH -->|verified email| EMAIL[Collect/validate email]
+    EMAIL --> LEDLOOKUP[Find created issue numbers in SQLite ledger]
+    LEDLOOKUP -->|known issue numbers only| GETISSUE[GET each GitHub issue by number]
+    GETISSUE --> GH
+    GETISSUE -->|one result| STATUS[Return number, title, state, link, dates]
+    GETISSUE -->|multiple results| SELECT[Interrupt for numbered selection]
+    SELECT -. resume with original thread_id .-> CP
+    SELECT --> STATUS
+    AUTHERR --> U
+    STATUS --> U
 
-### Ticket creation
+    R -->|ticket request| COL[Collect required details]
+    COL --> PREP[Validate and prepare ticket]
+    PREP --> PREVIEW[Show preview and interrupt]
+    PREVIEW -->|decline| CANCEL[Cancel request]
+    PREVIEW -->|approve| CLAIM[Atomic SQLite creation claim]
+    CLAIM -->|created| REC[Return stored result]
+    CLAIM -->|creating / uncertain| CHECK{Creating older than 60 seconds?}
+    CHECK -->|no| PROGRESS[Return in-progress response]
+    CHECK -->|yes, or already uncertain| MARK[Mark uncertain if needed]
+    MARK --> LOOKUP[Search up to 1000 GitHub issues for exact request marker]
+    LOOKUP -->|GET issues| GH[GitHub Issues API]
+    LOOKUP -->|one matching issue| SAVE[Persist recovered issue in ledger]
+    LOOKUP -->|none, multiple, or lookup error| UNC[Remain uncertain; no POST retry]
+    CLAIM -->|cancelled| CANCELLED[Return cancelled response]
+    CLAIM -->|claim acquired| TCA[TicketCreationAgent]
+    TCA --> GIS[GitHubIssuesService]
+    GIS -->|POST issue| GH
+    GH -->|confirmed response| SAVE
+    GH -->|ambiguous outcome| UNC
+    SAVE --> U
+    REC --> U
+    PROGRESS --> U
+    CANCELLED --> U
+    CANCEL --> U
+    UNC --> U
 
-1. The user requests a support issue.
-2. Intent routing selects issue creation. The workflow collects any information required by the chosen issue format.
-3. Before any API call, validate required fields and configured repository details. If validation fails, explain what is missing or invalid and ask the user to correct it.
-4. The GitHub issue service sends a validated request to the configured repository through the GitHub Issues API.
-5. On success, verify the response contains the expected issue details and return the issue's identifying information to the user.
-6. For safe transient failures, apply a small bounded retry policy with backoff. Do not retry validation errors, authorization/other permanent client errors, or an issue-creation timeout with an ambiguous outcome: the issue may already have been created. Report the uncertainty and advise checking GitHub before manually retrying.
-7. On final failure, report that creation was not confirmed and log diagnostic information without credentials.
+    R -. graph state per thread_id .-> CP[(SQLite checkpoint DB)]
+    CLAIM -. request lifecycle .-> LED[(SQLite ticket ledger)]
+```
 
-Whether issue creation requires a separate user confirmation step is an assumption to confirm; field and configuration validation is required before the API call.
+The diagram shows the implemented paths. In particular, the graph does not include a separate confidence-classification service or automatic retry of an uncertain issue creation. Marker reconciliation is a read-only lookup used only to recover a prior request.
 
-### Ticket status
+## IT and HR knowledge flow
 
-1. The user asks for an issue's status and provides enough information to identify it.
-2. Intent routing selects issue status retrieval.
-3. The GitHub issue service requests issue data from the GitHub Issues API. It may retry bounded transient failures, but should not retry not-found or authorization responses.
-4. The application summarizes the returned status for the user.
-5. Missing issue data, exhausted retries, or API failures are reported clearly and logged safely.
+1. The caller supplies a question to the graph.
+2. The router uses regular-expression keyword rules to select IT, HR, ticket creation, ticket status, or clarification. If it finds both IT and HR intent, neither, or no usable question, it chooses clarification rather than guessing.
+3. The IT or HR specialist calls the shared RAG agent with its own category filter and instructions.
+4. The retrieval service creates a query embedding and queries the persistent ChromaDB collection for up to three chunks. IT and HR searches are filtered by their category. Results whose derived similarity is below the configured default threshold (`0.40`) are discarded.
+5. If no chunks remain, the RAG agent returns a message that the knowledge base did not provide sufficiently relevant information. If evidence exists, the RAG agent sends the question and retrieved text to the LLM with instructions to answer from that evidence.
+6. The specialist returns the answer and source chunks in the workflow state.
 
-## Workflow summaries
+The similarity threshold is a retrieval filter, not an answer-confidence probability. There is no separate automated fact-checking or hybrid keyword/vector search step. Markdown knowledge documents are loaded from `data/knowledge_base/`; the first directory level determines the category. Ingestion cleans and chunks the documents, generates embeddings, upserts them, and removes stale chunks.
 
-### RAG workflow
+## Ticket creation flow
 
-`Question + relevant active-session context → intent routing → ChromaDB retrieval → LLM grounded response → configurable confidence decision → answer or escalation offer`
+1. The router recognizes an explicit ticket request. Ticket operations require a non-empty `thread_id` in the LangGraph configuration. If the caller is resuming an interrupted operation, it must reuse the same `thread_id`.
+2. The workflow collects `employee_email`, `issue_summary`, and `issue_description`; `category` and `priority` are optional.
+3. The ticket creation agent validates these values and prepares a title and body without contacting GitHub. The workflow records or retrieves the ticket request in the ledger.
+4. The workflow interrupts with a preview and asks whether to create the issue. An explicit no cancels the request. Unclear answers prompt for a clear yes or no.
+5. On explicit approval, the ledger atomically claims the request by changing it from `awaiting_confirmation` to `creating`. The SQLite transaction is committed before the GitHub HTTP request, so the database lock is not held during network I/O.
+6. The ticket creation agent adds a request marker (`<!-- smartdesk-ticket-request:<request_id> -->`) to the issue body and calls the GitHub Issues service.
+7. After a confirmed GitHub response, the workflow stores the issue number, URL, and title in the ledger and returns the issue link.
+8. If the request has already been created, the workflow returns the stored issue details. A `creating` request younger than the 60-second recovery grace is reported as in progress. A stale `creating` request, or an `uncertain` request, is reconciled by listing up to ten pages (1,000 issues) and matching the exact marker. A unique match is persisted as `created`; no match, an ambiguous duplicate marker, a longer repository history, or a lookup failure leaves the request `uncertain`.
 
-### Issue creation workflow
+The GitHub service uses finite request timeouts and does not retry POST requests. Timeouts, connection failures, and ambiguous API outcomes are treated conservatively as uncertain. Marker reconciliation performs GET requests only. Even when the lookup finds no marker, the workflow does not retry the POST automatically: absence is not sufficient proof that a prior request cannot still appear. Definitive failures that the creation agent classifies as safe to retry can release the claim back to `awaiting_confirmation` for a new explicit approval; this is not an automatic retry loop.
 
-`Creation request → intent routing → collect details → validate fields/configuration → GitHub Issues API → verify response → return issue information`
+## Ticket status retrieval
 
-`Transient safe failure → bounded retry → success or clear failure`; `ambiguous create timeout → do not blindly retry → report uncertain outcome and advise checking GitHub`
+1. The router recognizes status requests such as “What is the status of my ticket?”, “Show my open tickets,” or “I want an update on my issue” before ticket-creation patterns.
+2. The caller must put a verified employee address in `configurable.authenticated_email`. This value is an application-trusted identity claim, not user input. The workflow fails closed if it is missing or invalid.
+3. If the employee email is missing from workflow state, the graph interrupts to collect it. The entered address must be syntactically valid and match the verified caller address case-insensitively. The caller must use the same `thread_id` when resuming.
+4. `TicketRequestLedger.list_created_for_employee` queries only locally recorded `created` requests with a matching normalized email and issue number. The workflow does not search GitHub issue bodies by email.
+5. `TicketCreationAgent.get_ticket_status` calls `GitHubIssuesService.get_issue` for each known issue number. The service validates the issue number, title, open/closed state, URL, and optional creation/update dates. GitHub API errors, timeouts, and malformed responses return a safe workflow error; no issue data is fabricated.
+6. No matches produce a clear no-ticket response. One match returns its number, title, current state, URL, and available dates. Multiple matches are presented as numbered choices; the selection interrupt and ticket list are checkpointed and resumed on the same thread.
 
-### Issue status workflow
+The ledger schema is migrated in place to add a nullable `employee_email` column and an index. The email association is recorded in the same SQLite transaction that marks a ticket created, including when a previously created issue is recovered by its request marker. Existing rows without an email association remain unmapped; the system does not infer owners by searching GitHub descriptions. Employee email is personal data stored in the local ledger, whose encryption and retention policies are outside this repository.
 
-`Status request → intent routing → identify issue → GitHub Issues API → bounded retry for transient failures → report status or explain lookup failure`
+## Ticket ledger, checkpointing, and thread ownership
 
-## Conversation state and multi-turn context
+The ticket ledger and LangGraph checkpointer serve separate purposes and use separate SQLite files by default:
 
-Streamlit holds the active conversation's recent messages for the current session and passes relevant history into the LangGraph workflow. The workflow state should also carry structured values needed to continue an operation, such as the current intent, a collected issue identifier, or incomplete issue details. This avoids depending on free-form model memory alone.
+- `data/runtime/ticket_requests.sqlite3` stores the ticket request ID, its owning thread ID, lifecycle status, created issue details, and (for created tickets) normalized employee email.
+- `data/runtime/workflow_checkpoints.sqlite3` stores LangGraph state needed to resume an interrupted thread.
 
-Use only relevant context for a follow-up. If the history does not identify a needed value, or contains conflicting values, ask the user to clarify rather than infer it. The MVP does not promise persistence across session clearing or application restarts. Durable conversation storage is an open requirement, not included by assumption.
+The ledger lifecycle is:
 
-## Proposed confidence and escalation policy
+| Status | Meaning and replay behavior |
+|---|---|
+| `awaiting_confirmation` | The request is prepared and awaiting explicit approval. `approved` is recorded in LangGraph checkpoint state, not as a separate durable ledger status. |
+| `creating` | A caller acquired the atomic claim before sending a POST. Recent requests return in progress; after 60 seconds the workflow marks the request uncertain and performs marker reconciliation. |
+| `created` | The confirmed or reconciled issue number, URL, and title are stored. Replay returns those details and does not create another issue. |
+| `uncertain` | GitHub may have created the issue, but the result was not confirmed or persisted. Replay performs marker reconciliation; a missing/ambiguous result or lookup failure stays uncertain, with no POST retry. |
+| `cancelled` | The request was declined. It cannot be used to create an issue. |
 
-The initial policy is a configurable evidence gate:
+`failed` is a workflow result, not a ledger status. When the creation agent classifies a failure as definitive, the ledger claim is released to `awaiting_confirmation`; another POST still requires a new explicit user approval.
 
-1. Retrieve passages and assess whether their relevance meets a configured minimum.
-2. Check that the proposed answer is supported by the retrieved passages using a configured grounding check/threshold.
-3. Answer only when all required checks pass. If retrieval is empty, a check fails, or the result is borderline, say the answer cannot be confirmed and offer the agreed human escalation path.
-4. Honor a direct user request for escalation.
+`claim_creation` uses a short `BEGIN IMMEDIATE` transaction and only the caller that changes the state from `awaiting_confirmation` to `creating` may proceed to the GitHub service. Concurrent approvals for the same request therefore cannot both acquire the claim. Other requests can progress independently aside from SQLite's short write-transaction serialization; no ledger transaction is held across the network call.
 
-The capstone brief does not provide threshold values or a scoring method. Keep relevance and grounding thresholds configurable; calibrate and validate them with representative supported, unsupported, and ambiguous questions before use. Do not assume raw ChromaDB distances have a universal cutoff; their interpretation depends on the embedding and distance configuration. Escalation's final destination is also not defined by the brief.
+The ledger associates each request ID with its original thread ID. A conflicting thread cannot take ownership of the request. The workflow also fails closed when it detects a progressed checkpoint without a compatible ledger record, or incompatible checkpoint and ledger states, rather than starting a new POST.
 
-## Retry and error handling
+The default checkpointer is file-backed and survives process restarts as long as the database file remains available and the original `thread_id` is reused. The `ManagedSqliteSaver` connection has an explicit `close()` lifecycle; callers that manage the checkpointer should close it during shutdown. The workflow builder also accepts an injected checkpointer and database path.
 
-- Retry only transient failures (for example, selected timeouts, rate limits, or server errors) with a small configured attempt limit and backoff.
-- Do not retry invalid input, not-found responses, or permanent authorization/configuration failures.
-- Retrying read-only status lookups is generally safe within the configured limit.
-- Issue creation changes external state. If a timeout occurs after submission and the result is unknown, do not automatically repeat the create call; the first request may have succeeded. Report that the outcome is uncertain and direct the user to check the repository before retrying. Retry only when it is known the request was not submitted or a safe duplicate-prevention mechanism is established.
-- For exhausted retries or non-retryable errors, return a clear failure message and record a sanitized diagnostic event. Never log credentials.
-- A ChromaDB/retrieval failure must not be presented as “no matching knowledge”; surface it as a service failure and offer the configured fallback/escalation path.
+## Failure and recovery boundaries
 
-## Boundaries and assumptions
+- **Crash after claim, before POST:** The ledger can remain `creating`. After the 60-second grace, replay checks GitHub for the marker. If no match is found, the request becomes/remains `uncertain`; the workflow never infers that retrying is safe.
+- **POST succeeds, ledger persistence fails:** The graph reports an uncertain outcome and attempts to mark the ledger uncertain. On replay, marker lookup can find the issue and persist its result without another POST.
+- **Timeout or ambiguous service response:** The request becomes `uncertain`; a later replay performs a read-only marker lookup. A match recovers the created issue. A missing marker or lookup failure remains observable as uncertain and requires manual verification.
+- **Multiple matching markers or more than 1,000 repository issues to inspect:** Reconciliation reports an error and does not choose an issue or retry creation.
+- **Concurrent approval/resume:** The ledger claim is the creation guard. A caller that loses the claim cannot call the GitHub service.
+- **Checkpoint/ledger disagreement:** Detectable mismatches are handled conservatively as recovery-required/uncertain. The workflow does not reset a progressed request to a retryable state automatically.
 
-- The architecture uses the supplied LLM API for language tasks. Availability of embeddings from that API is unconfirmed.
-- ChromaDB stores searchable vectors; a compatible embedding model dependency is required for both ingestion and query-time retrieval. The same model/configuration must be used consistently. Whether it is supplied by the LLM API or a separate service is unconfirmed.
-- The target GitHub repository, authentication method, and issue fields are not specified.
-- The brief does not identify a live human-support system. An escalation offer can be included, but the eventual handoff mechanism must be decided separately.
-- Session-scoped conversation state is the proposed MVP behavior; long-term persistence is not specified.
-- The confidence signals, threshold values, retry limits, and backoff values are configurable implementation choices requiring validation; they are not given by the brief.
-- A separate user confirmation before issue submission is optional pending confirmation; pre-submission field/configuration validation is part of the proposed workflow.
+The ledger, checkpoint database, and GitHub API cannot be committed as one transaction. The marker is an application-level reconciliation key, not a GitHub-enforced idempotency key. GitHub issue listing can be delayed or fail, and a missing result cannot prove that a timed-out POST will never appear. The workflow prevents blind application-level replay but does not claim an exactly-once guarantee across every external crash boundary. SQLite files are local to the host; multi-host coordination and operational backup/retention are outside the current implementation.
+
+## Observability and evaluation
+
+`app/observability.py` provides stdlib-based instrumentation without changing
+the graph topology or adding an external monitoring dependency:
+
+- The `ObservedWorkflow` wrapper measures synchronous graph `invoke` and
+  `stream` executions while delegating other compiled-graph APIs.
+- Nested spans cover routing, IT/HR/RAG/ticket agent execution, retrieval,
+  LLM generation, and GitHub issue creation/reconciliation/status retrieval.
+- Workflow events record approval decisions and ticket creation/recovery
+  transitions plus status lookup start/completion/failure and selection. Each structured JSON log includes an event name and UTC
+  timestamp, with trace/span and thread IDs where available, duration,
+  status, and exception type where applicable.
+- Log attributes are allowlisted (`intent`, category, request/approval
+  status, and retrieval source count). Questions, prompts, answers, source
+  text, credentials, and exception messages are not emitted.
+- Metrics are process-local counters for workflow totals/success/failure/
+  pause/cancellation, agent executions and duration, tool calls/failures,
+  LLM calls, and retrieval calls. Workflow and agent duration summaries
+  include count, total, average, and maximum milliseconds.
+
+The default `Observability` instance keeps at most 250 traces in memory.
+Inspect traces for a thread with
+`get_observability().get_traces(thread_id="...")` and aggregate metrics with
+`get_observability().get_metrics()`. Metrics are global to this process rather
+than partitioned by thread; traces retain their thread IDs. Neither traces nor
+metrics persist after process shutdown. This is diagnostic instrumentation,
+not distributed tracing, an audit log, or a monitoring/alerting service.
+
+`app/evaluation.py` provides deterministic evaluators for rule-based routing,
+retrieved chunk/topic matches, response relevance/context support/abstention/
+unsupported policy phrasing, and ticket-tool outcomes. Tool scenario
+expectations cover GitHub success/failure, accepted/declined approval,
+duplicate approval, and uncertain recovery; accepted and duplicate-approval
+cases require exactly one POST, and uncertain recovery must not add another
+POST. The tests use fixture chunks and mocked outcomes,
+not live LLM or GitHub calls. Response evaluation relies on lexical overlap
+and phrase matching, so it is a regression heuristic rather than semantic
+verification or proof that an answer is correct.
+
+Run the focused checks from the repository root:
+
+```powershell
+python -m pytest -q tests/test_observability.py tests/test_evaluation.py
+```
+
+## Configuration and verification
+
+The LLM and embedding clients use the OpenAI-compatible configuration described in the root `README.md`. Ticket creation additionally requires `GITHUB_TOKEN` and `GITHUB_REPOSITORY` (`owner/repository`). Credentials are read from the local environment and are not part of this document.
+
+The default `python -m pytest -q` run excludes tests marked `integration` through `pytest.ini`. The ten marked cases cover real RAG retrieval/routing against configured embedding and chat APIs plus the persistent ChromaDB collection. Ticket workflow tests use mocked GitHub calls. See the root README for setup, exact test commands, and the most recently verified default-suite result.
+
+## Not implemented
+
+- Web or chat UI, HTTP API, and application-server lifecycle.
+- Automatic retries of uncertain ticket creation.
+- Hybrid retrieval or a separate answer-confidence verification stage.
+- Distributed or multi-host ticket/checkpoint storage.
+- An employee authentication provider. Status lookup depends on a trusted caller supplying `configurable.authenticated_email`; the workflow itself does not authenticate users.

@@ -3,7 +3,7 @@
 import os
 import re
 from pathlib import Path
-from typing import TypedDict
+from typing import Literal, TypedDict
 
 import requests
 from dotenv import load_dotenv
@@ -16,12 +16,23 @@ _REPOSITORY_PATTERN = re.compile(
     r"[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*"
 )
 _EMAIL_PATTERN = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
+_REQUEST_ID_PATTERN = re.compile(r"[A-Za-z0-9._:-]+")
+_RECONCILIATION_MAX_PAGES = 10
 
 
 class CreatedIssue(TypedDict):
     number: int
     url: str
     title: str
+
+
+class IssueStatus(TypedDict):
+    number: int
+    url: str
+    title: str
+    state: Literal["open", "closed"]
+    created_at: str | None
+    updated_at: str | None
 
 
 class GitHubIssuesServiceError(Exception):
@@ -68,8 +79,12 @@ class GitHubUnexpectedResponseError(GitHubAPIError):
     """Raised when GitHub's response does not match the expected issue shape."""
 
 
+class GitHubReconciliationError(GitHubIssuesServiceError):
+    """Raised when GitHub cannot safely confirm a request marker lookup."""
+
+
 class GitHubIssuesService:
-    """Create issues in a configured GitHub repository."""
+    """Read and create issues in a configured GitHub repository."""
 
     def __init__(self, env_file: Path | None = None) -> None:
         load_dotenv(
@@ -148,21 +163,27 @@ class GitHubIssuesService:
 
         self._raise_for_error_response(response)
         if response.status_code != 201:
-            raise GitHubUnexpectedResponseError(
+            error = GitHubUnexpectedResponseError(
                 "GitHub returned an unexpected response while creating the issue."
             )
+            error.http_status = response.status_code
+            raise error
 
         try:
             payload = response.json()
         except ValueError:
-            raise GitHubUnexpectedResponseError(
-                "GitHub returned an invalid issue response."
-            ) from None
-
-        if not isinstance(payload, dict):
-            raise GitHubUnexpectedResponseError(
+            error = GitHubUnexpectedResponseError(
                 "GitHub returned an invalid issue response."
             )
+            error.http_status = response.status_code
+            raise error from None
+
+        if not isinstance(payload, dict):
+            error = GitHubUnexpectedResponseError(
+                "GitHub returned an invalid issue response."
+            )
+            error.http_status = response.status_code
+            raise error
 
         number = payload.get("number")
         issue_url = payload.get("html_url")
@@ -176,6 +197,114 @@ class GitHubIssuesService:
             or not isinstance(issue_title, str)
             or not issue_title.strip()
         ):
+            error = GitHubUnexpectedResponseError(
+                "GitHub returned an incomplete issue response."
+            )
+            error.http_status = response.status_code
+            raise error
+
+        return {
+            "number": number,
+            "url": issue_url,
+            "title": issue_title,
+        }
+
+    def get_issue(self, issue_number: int) -> IssueStatus:
+        """Retrieve the current status of a known issue by its number."""
+        if (
+            isinstance(issue_number, bool)
+            or not isinstance(issue_number, int)
+            or issue_number <= 0
+        ):
+            raise GitHubValidationError("A valid issue number is required.")
+
+        request_url = (
+            f"{_GITHUB_API_URL}/repos/{self._repository}/issues/{issue_number}"
+        )
+        headers = {
+            "Accept": "application/vnd.github+json",
+            "Authorization": f"Bearer {self._token}",
+            "X-GitHub-Api-Version": _GITHUB_API_VERSION,
+        }
+        try:
+            response = requests.get(
+                request_url,
+                headers=headers,
+                timeout=_REQUEST_TIMEOUT_SECONDS,
+            )
+        except requests.exceptions.Timeout:
+            raise GitHubRequestTimeoutError(
+                "GitHub ticket status lookup timed out."
+            ) from None
+        except requests.exceptions.ConnectionError:
+            raise GitHubConnectionError(
+                "Could not connect to the GitHub API."
+            ) from None
+        except requests.exceptions.RequestException:
+            raise GitHubAPIError(
+                "The GitHub ticket status lookup could not be completed."
+            ) from None
+
+        if response.status_code == 401:
+            raise GitHubAuthenticationError(
+                "GitHub rejected the configured token."
+            )
+        if response.status_code == 403:
+            if self._is_rate_limited(response):
+                raise GitHubRateLimitError(
+                    "GitHub rate-limited the request. Try again later."
+                )
+            raise GitHubPermissionError(
+                "The configured token cannot read issues in this repository."
+            )
+        if response.status_code == 404:
+            raise GitHubRepositoryNotFoundError(
+                "The GitHub issue was not found or is inaccessible."
+            )
+        if response.status_code == 429:
+            raise GitHubRateLimitError(
+                "GitHub rate-limited the request. Try again later."
+            )
+        if response.status_code != 200:
+            raise GitHubAPIError(
+                "GitHub could not retrieve the ticket status."
+            )
+
+        try:
+            payload = response.json()
+        except ValueError:
+            raise GitHubUnexpectedResponseError(
+                "GitHub returned an invalid issue response."
+            ) from None
+
+        if not isinstance(payload, dict) or "pull_request" in payload:
+            raise GitHubUnexpectedResponseError(
+                "GitHub returned an invalid issue response."
+            )
+        number = payload.get("number")
+        title = payload.get("title")
+        issue_url = payload.get("html_url")
+        state = payload.get("state")
+        created_at = payload.get("created_at")
+        updated_at = payload.get("updated_at")
+        if (
+            isinstance(number, bool)
+            or number != issue_number
+            or not isinstance(title, str)
+            or not title.strip()
+            or not isinstance(issue_url, str)
+            or not issue_url.strip()
+            or not isinstance(state, str)
+            or state not in {"open", "closed"}
+            or (
+                created_at is not None
+                and (not isinstance(created_at, str) or not created_at.strip())
+            )
+            or (
+                updated_at is not None
+                and (not isinstance(updated_at, str) or not updated_at.strip())
+            )
+        ):
             raise GitHubUnexpectedResponseError(
                 "GitHub returned an incomplete issue response."
             )
@@ -183,8 +312,113 @@ class GitHubIssuesService:
         return {
             "number": number,
             "url": issue_url,
-            "title": issue_title,
+            "title": title,
+            "state": state,
+            "created_at": created_at,
+            "updated_at": updated_at,
         }
+
+    def find_issue_by_request_id(
+        self,
+        request_id: str,
+    ) -> CreatedIssue | None:
+        """Find an issue carrying the exact SmartDesk request marker.
+
+        A missing marker is not proof that a previous POST failed, so callers
+        must not use a ``None`` result to retry issue creation automatically.
+        """
+        if (
+            not isinstance(request_id, str)
+            or not _REQUEST_ID_PATTERN.fullmatch(request_id)
+        ):
+            raise GitHubValidationError("A valid ticket request ID is required.")
+
+        marker = f"<!-- smartdesk-ticket-request:{request_id} -->"
+        request_url = f"{_GITHUB_API_URL}/repos/{self._repository}/issues"
+        headers = {
+            "Accept": "application/vnd.github+json",
+            "Authorization": f"Bearer {self._token}",
+            "X-GitHub-Api-Version": _GITHUB_API_VERSION,
+        }
+        matches: list[CreatedIssue] = []
+
+        for page in range(1, _RECONCILIATION_MAX_PAGES + 1):
+            try:
+                response = requests.get(
+                    request_url,
+                    headers=headers,
+                    params={
+                        "state": "all",
+                        "per_page": 100,
+                        "page": page,
+                    },
+                    timeout=_REQUEST_TIMEOUT_SECONDS,
+                )
+            except requests.exceptions.RequestException:
+                raise GitHubReconciliationError(
+                    "GitHub could not complete the ticket reconciliation lookup."
+                ) from None
+
+            if response.status_code != 200:
+                self._raise_for_error_response(response)
+                raise GitHubReconciliationError(
+                    "GitHub returned an unexpected reconciliation response."
+                )
+
+            try:
+                issues = response.json()
+            except ValueError:
+                raise GitHubReconciliationError(
+                    "GitHub returned an invalid reconciliation response."
+                ) from None
+            if not isinstance(issues, list):
+                raise GitHubReconciliationError(
+                    "GitHub returned an invalid reconciliation response."
+                )
+
+            for issue in issues:
+                if (
+                    not isinstance(issue, dict)
+                    or "pull_request" in issue
+                    or not isinstance(issue.get("body"), str)
+                    or marker not in issue["body"]
+                ):
+                    continue
+
+                number = issue.get("number")
+                issue_url = issue.get("html_url")
+                title = issue.get("title")
+                if (
+                    isinstance(number, bool)
+                    or not isinstance(number, int)
+                    or number <= 0
+                    or not isinstance(issue_url, str)
+                    or not issue_url.strip()
+                    or not isinstance(title, str)
+                    or not title.strip()
+                ):
+                    raise GitHubReconciliationError(
+                        "GitHub returned an incomplete matching issue."
+                    )
+                matches.append({
+                    "number": number,
+                    "url": issue_url,
+                    "title": title,
+                })
+
+            has_next_page = 'rel="next"' in response.headers.get("Link", "")
+            if not has_next_page:
+                break
+            if page == _RECONCILIATION_MAX_PAGES:
+                raise GitHubReconciliationError(
+                    "GitHub reconciliation exceeded the safe page limit."
+                )
+
+        if len(matches) > 1:
+            raise GitHubReconciliationError(
+                "Multiple GitHub issues contain the same ticket request marker."
+            )
+        return matches[0] if matches else None
 
     @staticmethod
     def _validate_text(value: str, field_name: str) -> str:
@@ -209,34 +443,48 @@ class GitHubIssuesService:
     def _raise_for_error_response(response: requests.Response) -> None:
         status_code = response.status_code
         if status_code == 401:
-            raise GitHubAuthenticationError(
+            error = GitHubAuthenticationError(
                 "GitHub rejected the configured token."
             )
+            error.http_status = status_code
+            raise error
         if status_code == 403:
             if GitHubIssuesService._is_rate_limited(response):
-                raise GitHubRateLimitError(
+                error = GitHubRateLimitError(
                     "GitHub rate-limited the request. Try again later."
                 )
-            raise GitHubPermissionError(
+                error.http_status = status_code
+                raise error
+            error = GitHubPermissionError(
                 "The configured token does not have permission to create "
                 "issues in this repository."
             )
+            error.http_status = status_code
+            raise error
         if status_code == 429:
-            raise GitHubRateLimitError(
+            error = GitHubRateLimitError(
                 "GitHub rate-limited the request. Try again later."
             )
+            error.http_status = status_code
+            raise error
         if status_code == 404:
-            raise GitHubRepositoryNotFoundError(
+            error = GitHubRepositoryNotFoundError(
                 "The configured repository was not found or is inaccessible."
             )
+            error.http_status = status_code
+            raise error
         if status_code == 422:
-            raise GitHubValidationError(
+            error = GitHubValidationError(
                 "GitHub rejected the issue fields."
             )
+            error.http_status = status_code
+            raise error
         if status_code != 201 and status_code not in {200}:
-            raise GitHubAPIError(
+            error = GitHubAPIError(
                 f"GitHub issue creation failed with HTTP status {status_code}."
             )
+            error.http_status = status_code
+            raise error
 
     @staticmethod
     def _is_rate_limited(response: requests.Response) -> bool:

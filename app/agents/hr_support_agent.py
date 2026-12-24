@@ -1,6 +1,7 @@
 from typing import Any
 
 from app.agents.rag_knowledge_agent import RAGKnowledgeAgent
+from app.observability import traced_span
 
 
 class HRSupportAgent:
@@ -20,8 +21,21 @@ class HRSupportAgent:
             else RAGKnowledgeAgent()
         )
 
+    @traced_span(
+        "agent.answer",
+        kind="agent",
+        agent_name="HRSupportAgent",
+    )
     def answer(self, question: str) -> dict[str, Any]:
         return self.knowledge_agent.answer(
+            question,
+            category="hr",
+            instructions=self._INSTRUCTIONS,
+        )
+
+    def answer_with_outcome(self, question: str) -> dict[str, Any]:
+        """Return the typed shared-RAG outcome when the knowledge agent supports it."""
+        return self.knowledge_agent.answer_with_outcome(
             question,
             category="hr",
             instructions=self._INSTRUCTIONS,

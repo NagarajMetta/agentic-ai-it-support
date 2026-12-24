@@ -8,6 +8,21 @@ _TICKET_REQUEST = re.compile(
     r"|\b(?:i need|i want)\s+(?:a|an)\s+(?:support\s+)?(?:ticket|issue)s?\b",
     re.IGNORECASE,
 )
+_TICKET_STATUS_REQUEST = re.compile(
+    r"\b(?:status|state)\b.{0,40}\b(?:tickets?|issues?|requests?)\b"
+    r"|\b(?:tickets?|issues?|requests?)\b.{0,40}\b(?:status|state)\b"
+    r"|\b(?:check|track|show|list|get|view)\b.{0,35}"
+    r"\b(?:my\s+)?(?:open\s+|closed\s+|resolved\s+)?"
+    r"(?:support\s+)?(?:tickets?|issues?|requests?)\b"
+    r"|\b(?:is|are)\b.{0,30}\b(?:my\s+)?(?:tickets?|issues?|requests?)\b"
+    r".{0,25}\b(?:resolved|closed|open|updated)\b"
+    r"|\b(?:update|progress)\b.{0,30}\b(?:my\s+)?"
+    r"(?:support\s+)?(?:ticket|issue|request)\b"
+    r"|\bwhat happened to\b.{0,30}\b(?:my\s+)?"
+    r"(?:previous|last|earlier)\s+(?:support\s+)?"
+    r"(?:ticket|issue|request)\b",
+    re.IGNORECASE,
+)
 _IT_TERMS = re.compile(
     r"\b(?:passwords?|vpn|laptops?|computers?|software|network(?:ing)?|"
     r"wi[\s-]?fi|internet|printers?|devices?|email|hardware|"
@@ -24,9 +39,12 @@ _HR_TERMS = re.compile(
 
 
 def route_intent(question: str) -> Intent:
-    """Route explicit ticket requests before classifying support questions."""
+    """Route ticket status and creation before classifying support questions."""
     if not isinstance(question, str) or not question.strip():
         return "clarify"
+
+    if _TICKET_STATUS_REQUEST.search(question):
+        return "ticket_status"
 
     if _TICKET_REQUEST.search(question):
         return "ticket"

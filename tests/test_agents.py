@@ -1,3 +1,4 @@
+import json
 from unittest.mock import Mock
 
 import pytest
@@ -23,7 +24,13 @@ def test_rag_agent_generates_answer_from_retrieved_evidence(retrieved_chunk):
     retrieval_service = Mock()
     retrieval_service.search.return_value = [retrieved_chunk]
     llm_service = Mock()
-    llm_service.generate_response.return_value = "Use the company portal."
+    llm_service.generate_response.return_value = json.dumps({
+        "answer": "Use the company portal.",
+        "evidence_status": "SUFFICIENT",
+        "cited_source_ids": ["chunk-001"],
+        "is_abstention": False,
+        "reason": None,
+    })
     agent = RAGKnowledgeAgent(retrieval_service, llm_service)
 
     result = agent.answer("How do I reset my password?")
@@ -38,6 +45,8 @@ def test_rag_agent_generates_answer_from_retrieved_evidence(retrieved_chunk):
     prompt = llm_service.generate_response.call_args.args[0]
     assert retrieved_chunk["text"] in prompt
     assert retrieved_chunk["metadata"]["source"] in prompt
+    assert '"cited_source_ids"' in prompt
+    assert "chunk-001" in prompt
 
 
 def test_rag_agent_does_not_call_llm_without_retrieved_evidence():

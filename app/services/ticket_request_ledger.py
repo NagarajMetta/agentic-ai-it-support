@@ -1,5 +1,6 @@
 """Persistent, atomic ticket-request state for GitHub issue creation."""
 
+import re
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
@@ -13,6 +14,9 @@ LedgerStatus = Literal[
     "cancelled",
 ]
 
+CREATION_RECOVERY_AFTER_SECONDS = 60
+_EMAIL_PATTERN = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
+
 _DEFAULT_LEDGER_PATH = (
     Path(__file__).resolve().parents[2]
     / "data"
@@ -25,6 +29,7 @@ class TicketRequest(TypedDict):
     request_id: str
     thread_id: str
     status: LedgerStatus
+    employee_email: str | None
     issue_number: int | None
     issue_url: str | None
     issue_title: str | None
@@ -79,6 +84,22 @@ class TicketRequestLedger:
                 )
                 """
             )
+            columns = {
+                row["name"]
+                for row in connection.execute(
+                    "PRAGMA table_info(ticket_requests)"
+                )
+            }
+            if "employee_email" not in columns:
+                connection.execute(
+                    "ALTER TABLE ticket_requests ADD COLUMN employee_email TEXT"
+                )
+            connection.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_ticket_requests_email_status
+                ON ticket_requests(employee_email COLLATE NOCASE, status)
+                """
+            )
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
@@ -111,6 +132,7 @@ class TicketRequestLedger:
             "request_id": row["request_id"],
             "thread_id": row["thread_id"],
             "status": row["status"],
+            "employee_email": row["employee_email"],
             "issue_number": row["issue_number"],
             "issue_url": row["issue_url"],
             "issue_title": row["issue_title"],
@@ -173,6 +195,35 @@ class TicketRequestLedger:
         with self._connect() as connection:
             return self._get(connection, request_id, thread_id)
 
+    def is_creation_stale(
+        self,
+        request_id: str,
+        thread_id: str,
+        stale_after_seconds: int = CREATION_RECOVERY_AFTER_SECONDS,
+    ) -> bool:
+        """Return whether a creating request has exceeded its recovery grace."""
+        self._validate_ids(request_id, thread_id)
+        if (
+            isinstance(stale_after_seconds, bool)
+            or not isinstance(stale_after_seconds, int)
+            or stale_after_seconds < 0
+        ):
+            raise ValueError("stale_after_seconds must be a non-negative integer.")
+
+        with self._connect() as connection:
+            request = self._get(connection, request_id, thread_id)
+            if request["status"] != "creating":
+                return False
+            row = connection.execute(
+                """
+                SELECT updated_at <= datetime('now', ?)
+                FROM ticket_requests
+                WHERE request_id = ? AND thread_id = ?
+                """,
+                (f"-{stale_after_seconds} seconds", request_id, thread_id),
+            ).fetchone()
+            return bool(row[0])
+
     def claim_creation(
         self,
         request_id: str,
@@ -207,6 +258,7 @@ class TicketRequestLedger:
         issue_number: int,
         issue_url: str,
         issue_title: str,
+        employee_email: str | None = None,
     ) -> TicketRequest:
         self._validate_ids(request_id, thread_id)
         if (
@@ -215,14 +267,36 @@ class TicketRequestLedger:
             or not issue_title.strip()
         ):
             raise ValueError("A valid issue number, URL, and title are required.")
+        normalized_email = self._normalize_email(employee_email)
 
         with self._transaction() as connection:
             request = self._get(connection, request_id, thread_id)
             if request["status"] == "created":
+                if (
+                    normalized_email is not None
+                    and request["employee_email"] is not None
+                    and request["employee_email"].casefold() != normalized_email
+                ):
+                    raise TicketRequestLedgerError(
+                        "The ticket request has conflicting employee ownership."
+                    )
+                if (
+                    normalized_email is not None
+                    and request["employee_email"] is None
+                ):
+                    connection.execute(
+                        """
+                        UPDATE ticket_requests
+                        SET employee_email = ?
+                        WHERE request_id = ? AND thread_id = ?
+                        """,
+                        (normalized_email, request_id, thread_id),
+                    )
+                    return self._get(connection, request_id, thread_id)
                 return request
-            if request["status"] != "creating":
+            if request["status"] not in {"creating", "uncertain"}:
                 raise TicketRequestLedgerError(
-                    "Only a claimed ticket request can be marked created."
+                    "Only a claimed or uncertain ticket request can be marked created."
                 )
             connection.execute(
                 """
@@ -231,18 +305,51 @@ class TicketRequestLedger:
                     issue_number = ?,
                     issue_url = ?,
                     issue_title = ?,
+                    employee_email = COALESCE(employee_email, ?),
                     updated_at = CURRENT_TIMESTAMP
                 WHERE request_id = ? AND thread_id = ?
+                  AND status IN ('creating', 'uncertain')
                 """,
                 (
                     issue_number,
                     issue_url,
                     issue_title,
+                    normalized_email,
                     request_id,
                     thread_id,
                 ),
             )
             return self._get(connection, request_id, thread_id)
+
+    def list_created_for_employee(
+        self,
+        employee_email: str,
+    ) -> list[TicketRequest]:
+        """Return created tickets associated with a normalized employee email."""
+        normalized_email = self._normalize_email(employee_email)
+        if normalized_email is None:
+            raise ValueError("A valid employee email is required.")
+
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT * FROM ticket_requests
+                WHERE status = 'created'
+                  AND employee_email = ? COLLATE NOCASE
+                  AND issue_number IS NOT NULL
+                ORDER BY created_at DESC, request_id
+                """,
+                (normalized_email,),
+            ).fetchall()
+        return [self._record(row) for row in rows]
+
+    @staticmethod
+    def _normalize_email(value: str | None) -> str | None:
+        if value is None:
+            return None
+        if not isinstance(value, str) or not _EMAIL_PATTERN.fullmatch(value.strip()):
+            raise ValueError("A valid employee email is required.")
+        return value.strip().casefold()
 
     def mark_uncertain(
         self,

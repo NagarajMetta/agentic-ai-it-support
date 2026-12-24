@@ -11,6 +11,7 @@ from app.services.github_issues_service import (
     GitHubIssuesService,
     GitHubPermissionError,
     GitHubRateLimitError,
+    GitHubReconciliationError,
     GitHubRepositoryNotFoundError,
     GitHubRequestTimeoutError,
     GitHubUnexpectedResponseError,
@@ -164,6 +165,7 @@ def test_github_errors_are_mapped_without_exposing_token(
             )
 
     assert _TOKEN not in str(error.value)
+    assert getattr(error.value, "http_status", None) == status_code
     post.assert_called_once()
 
 
@@ -203,6 +205,26 @@ def test_connection_error_is_mapped_without_exposing_token(monkeypatch):
             )
 
     assert _TOKEN not in str(error.value)
+    post.assert_called_once()
+
+
+def test_request_exception_is_mapped_without_exposing_token(monkeypatch):
+    service = create_service(monkeypatch)
+
+    with patch(
+        "app.services.github_issues_service.requests.post",
+        side_effect=requests.exceptions.RequestException(
+            "token=example-secret"
+        ),
+    ) as post:
+        with pytest.raises(GitHubAPIError) as error:
+            service.create_issue(
+                "Support request",
+                "Description",
+                "employee@example.com",
+            )
+
+    assert "example-secret" not in str(error.value)
     post.assert_called_once()
 
 
@@ -268,3 +290,203 @@ def test_invalid_json_response_is_reported_as_unexpected(monkeypatch):
             "Description",
             "employee@example.com",
         )
+
+
+def test_reconciliation_finds_exact_marker_across_pages(monkeypatch):
+    service = create_service(monkeypatch)
+    request_id = "request-123"
+    first_page = make_response(
+        200,
+        [
+            {
+                "number": 10,
+                "html_url": "https://github.com/smartdesk/support/pull/10",
+                "title": "Pull request",
+                "body": f"<!-- smartdesk-ticket-request:{request_id} -->",
+                "pull_request": {},
+            }
+        ],
+        {"Link": '<https://api.github.com/page=2>; rel="next"'},
+    )
+    second_page = make_response(
+        200,
+        [
+            {
+                "number": 42,
+                "html_url": "https://github.com/smartdesk/support/issues/42",
+                "title": "Recovered VPN issue",
+                "body": (
+                    "Description\n"
+                    f"<!-- smartdesk-ticket-request:{request_id} -->"
+                ),
+            }
+        ],
+    )
+
+    with patch(
+        "app.services.github_issues_service.requests.get",
+        side_effect=[first_page, second_page],
+    ) as get:
+        issue = service.find_issue_by_request_id(request_id)
+
+    assert issue == {
+        "number": 42,
+        "url": "https://github.com/smartdesk/support/issues/42",
+        "title": "Recovered VPN issue",
+    }
+    assert get.call_count == 2
+    assert get.call_args_list[0].kwargs["params"]["page"] == 1
+    assert get.call_args_list[1].kwargs["params"]["page"] == 2
+
+
+def test_reconciliation_missing_marker_returns_none_without_post(monkeypatch):
+    service = create_service(monkeypatch)
+    response = make_response(
+        200,
+        [
+            {
+                "number": 2,
+                "html_url": "https://github.com/smartdesk/support/issues/2",
+                "title": "Unrelated issue",
+                "body": "No SmartDesk marker",
+            }
+        ],
+    )
+
+    with (
+        patch(
+            "app.services.github_issues_service.requests.get",
+            return_value=response,
+        ) as get,
+        patch("app.services.github_issues_service.requests.post") as post,
+    ):
+        assert service.find_issue_by_request_id("request-123") is None
+
+    get.assert_called_once()
+    post.assert_not_called()
+
+
+def test_reconciliation_rejects_duplicate_request_markers(monkeypatch):
+    service = create_service(monkeypatch)
+    marker = "<!-- smartdesk-ticket-request:request-123 -->"
+    response = make_response(
+        200,
+        [
+            {
+                "number": number,
+                "html_url": f"https://github.com/smartdesk/support/issues/{number}",
+                "title": f"Issue {number}",
+                "body": marker,
+            }
+            for number in (1, 2)
+        ],
+    )
+
+    with (
+        patch(
+            "app.services.github_issues_service.requests.get",
+            return_value=response,
+        ),
+        pytest.raises(GitHubReconciliationError, match="Multiple"),
+    ):
+        service.find_issue_by_request_id("request-123")
+
+
+def test_reconciliation_timeout_is_reported_safely(monkeypatch):
+    service = create_service(monkeypatch)
+
+    with patch(
+        "app.services.github_issues_service.requests.get",
+        side_effect=requests.exceptions.Timeout(_TOKEN),
+    ) as get, pytest.raises(GitHubReconciliationError) as error:
+        service.find_issue_by_request_id("request-123")
+
+    assert _TOKEN not in str(error.value)
+    get.assert_called_once()
+
+
+def test_get_issue_returns_validated_status_and_dates(monkeypatch):
+    service = create_service(monkeypatch)
+    response = make_response(
+        200,
+        {
+            "number": 42,
+            "html_url": "https://github.com/smartdesk/support/issues/42",
+            "title": "VPN connection failure",
+            "state": "closed",
+            "created_at": "2025-01-01T10:00:00Z",
+            "updated_at": "2025-01-02T10:00:00Z",
+        },
+    )
+
+    with patch(
+        "app.services.github_issues_service.requests.get",
+        return_value=response,
+    ) as get:
+        issue = service.get_issue(42)
+
+    assert issue == {
+        "number": 42,
+        "url": "https://github.com/smartdesk/support/issues/42",
+        "title": "VPN connection failure",
+        "state": "closed",
+        "created_at": "2025-01-01T10:00:00Z",
+        "updated_at": "2025-01-02T10:00:00Z",
+    }
+    assert get.call_args.args[0].endswith("/issues/42")
+    assert get.call_args.kwargs["timeout"] == 10
+
+
+@pytest.mark.parametrize(
+    ("payload", "status_code", "error_type"),
+    [
+        ({"number": 42}, 200, GitHubUnexpectedResponseError),
+        (
+            {
+                "number": 42,
+                "html_url": "https://github.com/x/y/issues/42",
+                "title": "Issue",
+                "state": "unknown",
+            },
+            200,
+            GitHubUnexpectedResponseError,
+        ),
+        ({"message": "Not Found"}, 404, GitHubRepositoryNotFoundError),
+    ],
+)
+def test_get_issue_rejects_invalid_responses(
+    monkeypatch,
+    payload,
+    status_code,
+    error_type,
+):
+    service = create_service(monkeypatch)
+    response = make_response(status_code, payload)
+
+    with (
+        patch(
+            "app.services.github_issues_service.requests.get",
+            return_value=response,
+        ) as get,
+        pytest.raises(error_type),
+    ):
+        service.get_issue(42)
+
+    get.assert_called_once()
+
+
+def test_get_issue_timeout_is_safe_and_not_retried(monkeypatch):
+    service = create_service(monkeypatch)
+
+    with (
+        patch(
+            "app.services.github_issues_service.requests.get",
+            side_effect=requests.exceptions.Timeout(_TOKEN),
+        ) as get,
+        pytest.raises(GitHubRequestTimeoutError) as error,
+    ):
+        service.get_issue(42)
+
+    assert _TOKEN not in str(error.value)
+    assert "status lookup timed out" in str(error.value)
+    get.assert_called_once()

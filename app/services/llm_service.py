@@ -33,6 +33,67 @@ class LLMAPIError(LLMServiceError):
     """Raised when the LLM API request fails or returns no usable text."""
 
 
+def build_grounded_response_format(
+    citation_ids: list[str],
+) -> dict[str, object]:
+    """Build provider structured-output format for exact retrieved citation IDs."""
+    unique_ids = list(dict.fromkeys(
+        citation_id.strip()
+        for citation_id in citation_ids
+        if isinstance(citation_id, str) and citation_id.strip()
+    ))
+    if not unique_ids:
+        return {"type": "json_object"}
+
+    return {
+        "type": "json_schema",
+        "json_schema": {
+            "name": "grounded_response",
+            "strict": True,
+            "schema": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": [
+                    "answer",
+                    "evidence_status",
+                    "cited_source_ids",
+                    "is_abstention",
+                    "reason",
+                ],
+                "properties": {
+                    "answer": {
+                        "type": "string",
+                        "minLength": 1,
+                    },
+                    "evidence_status": {
+                        "type": "string",
+                        "enum": ["SUFFICIENT"],
+                    },
+                    "cited_source_ids": {
+                        "type": "array",
+                        "minItems": 1,
+                        "uniqueItems": True,
+                        "items": {
+                            "type": "string",
+                            "enum": unique_ids,
+                        },
+                    },
+                    "is_abstention": {
+                        "type": "boolean",
+                        "enum": [False],
+                    },
+                    "reason": {
+                        "anyOf": [
+                            {"type": "string"},
+                            {"type": "null"},
+                        ],
+                    },
+                },
+            },
+        },
+    }
+
+
 class LLMService:
     """Generate text using a configured OpenAI-compatible chat completion API.
 
@@ -70,7 +131,12 @@ class LLMService:
 
         self._client = OpenAI(**client_options)
 
-    def generate_response(self, prompt: str) -> str:
+    def generate_response(
+        self,
+        prompt: str,
+        *,
+        response_format: dict[str, object] | None = None,
+    ) -> str:
         """Generate a text response for a user prompt.
 
         Args:
@@ -85,10 +151,33 @@ class LLMService:
             LLMAPIError: If the API request fails or returns no usable text.
         """
         try:
-            response = self._client.chat.completions.create(
-                model=self._model,
-                messages=[{"role": "user", "content": prompt}],
+            request_format = (
+                response_format
+                if response_format is not None
+                else {"type": "json_object"}
             )
+            try:
+                response = self._client.chat.completions.create(
+                    model=self._model,
+                    messages=[{"role": "user", "content": prompt}],
+                    response_format=request_format,
+                )
+            except APIError:
+                if (
+                    isinstance(request_format, dict)
+                    and request_format.get("type") == "json_schema"
+                ):
+                    logger.warning(
+                        "The LLM provider rejected strict JSON Schema; "
+                        "retrying with JSON object mode."
+                    )
+                    response = self._client.chat.completions.create(
+                        model=self._model,
+                        messages=[{"role": "user", "content": prompt}],
+                        response_format={"type": "json_object"},
+                    )
+                else:
+                    raise
         except AuthenticationError:
             logger.error("LLM authentication failed.")
             raise LLMAuthenticationError(
