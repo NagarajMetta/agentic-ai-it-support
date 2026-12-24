@@ -2,7 +2,10 @@
 
 ## Scope and runtime
 
-SmartDesk is a Python application composed of specialist agents, services, and a LangGraph workflow. The repository does not currently contain a web UI, HTTP server, or interactive chat entry point. An application or caller invokes the compiled graph and is responsible for presenting interrupt payloads and resuming the graph.
+SmartDesk is a Python application composed of a Streamlit chat UI, specialist
+agents, services, and a LangGraph workflow. A Python caller can also invoke the
+compiled graph directly and is responsible for presenting interrupt payloads
+and resuming the graph.
 
 The workflow is built by `build_smartdesk_workflow` in `app/workflow/smartdesk_workflow.py`. It uses deterministic rules from `app/workflow/router.py`, typed shared state from `app/workflow/state.py`, and a file-backed SQLite checkpointer by default.
 
@@ -26,6 +29,12 @@ The workflow is built by `build_smartdesk_workflow` in `app/workflow/smartdesk_w
 By default, the workflow creates one `RAGKnowledgeAgent` and injects it into both specialist agents. Tests or callers may provide agent, checkpointer, and ledger instances to the workflow builder.
 
 ## Architecture diagram
+
+For the current, dedicated diagram, see
+[SmartDesk Architecture Diagram](architecture-diagram.md).
+
+The detailed Mermaid diagram below shows the implemented request and recovery
+paths:
 
 ```mermaid
 flowchart TD
